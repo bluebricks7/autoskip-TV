@@ -1,0 +1,14 @@
+[Unit]
+Description=roku-autoskip
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/roku-autoskip
+ExecStart=/home/pi/roku-autoskip/.venv/bin/python -m autoskip run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,45 @@
+# Copy to config.toml and edit.
+
+[mode]
+# auto   = use the camera if one works, else fall back to camera-free ECP mode
+# camera = camera only (error if missing)
+# ecp    = no camera, uses Roku media-player data (EXPERIMENTAL)
+detection = "auto"
+
+[roku]
+host = "192.168.1.50"        # find it with: python -m autoskip discover
+# Keys sent when Skip is detected. If OK on your remote doesn't skip
+# (Skip button not focused), try ["Right", "Select"] or ["Down", "Select"].
+skip_keys = ["Select"]
+
+[camera]
+index = 0                    # /dev/video0
+width = 1280
+height = 720
+
+[detector]
+mode = "template"            # "template" (fast) or "ocr" (needs tesseract)
+template_dir = "templates"
+threshold = 0.75             # raise if false positives, lower if it misses
+
+# Where the Skip button appears, as fractions of the camera frame.
+# Default = bottom-right quarter. Narrow it down after calibrating.
+[detector.roi]
+x = 0.60
+y = 0.65
+w = 0.40
+h = 0.35
+
+# Camera-free mode: a YouTube stream this short is treated as an ad.
+[ecp]
+min_ad_seconds = 5
+max_ad_seconds = 65          # lower it if short real videos get skipped
+skip_after_seconds = 5.5     # YouTube shows Skip after ~5 s
+max_attempts_per_ad = 2
+
+[loop]
+ecp_poll_seconds = 1.0       # camera-free mode poll rate
+fps = 3                      # frames checked per second
+confirm_frames = 2           # consecutive hits before pressing
+cooldown_seconds = 5         # never press twice within this window
+app_check_seconds = 3        # how often to confirm YouTube is in front
