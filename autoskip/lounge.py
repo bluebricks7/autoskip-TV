@@ -129,9 +129,21 @@ async def pair(code: str, auth_path: str | Path, device_name: str = DEFAULT_DEVI
     code = "".join(ch for ch in code if ch.isdigit())
     if not code:
         raise ValueError("The TV code is the digits shown on the TV, e.g. 123 456 789 012")
-    async with YtLoungeApi(device_name) as api:
-        if not await api.pair(code):
-            raise LoungeUnavailable("Pairing failed. Check the code and try again.")
+    # pyytlounge logs a traceback and re-raises when YouTube refuses a code. We
+    # report that ourselves, so keep its logger quiet here.
+    quiet = logging.Logger("pyytlounge.pair")
+    quiet.addHandler(logging.NullHandler())
+    async with YtLoungeApi(device_name, logger=quiet) as api:
+        try:
+            paired = await api.pair(code)
+        except (OSError, asyncio.TimeoutError) as exc:   # includes aiohttp connection errors
+            raise LoungeUnavailable(f"Can't reach YouTube ({exc}). Check your internet connection.") from exc
+        except Exception as exc:  # noqa: BLE001 - a refused code arrives as an HTML 404 page
+            log.debug("pairing refused: %r", exc)
+            paired = False
+        if not paired:
+            raise LoungeUnavailable("Pairing failed. The code may be mistyped or expired: "
+                                    "get a new one on the TV and try again.")
         save_auth(auth_path, api.store_auth_state())
         return api.screen_name or "your TV"
 

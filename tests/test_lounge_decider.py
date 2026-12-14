@@ -3,6 +3,7 @@ import stat
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from autoskip import lounge
 from autoskip.lounge import AdSkipDecider
@@ -81,6 +82,38 @@ class AuthFileTest(unittest.TestCase):
             path = Path(tmp) / "lounge_auth.json"
             path.write_text("{not json")
             self.assertIsNone(lounge.load_auth(path))
+
+
+class PairTest(unittest.IsolatedAsyncioTestCase):
+    """pyytlounge raises on a refused code; users should get a plain message."""
+
+    async def _pair_with_error(self, error):
+        class FakeApi:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *exc):
+                pass
+
+            async def pair(self, code):
+                raise error
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(lounge, "_import_pyytlounge", lambda: (FakeApi, None, None)):
+            path = Path(tmp) / "lounge_auth.json"
+            with self.assertRaises(lounge.LoungeUnavailable) as caught:
+                await lounge.pair("123 456", path)
+            self.assertFalse(path.exists())
+        return str(caught.exception)
+
+    async def test_refused_code(self):
+        self.assertIn("expired", await self._pair_with_error(RuntimeError("404 text/html")))
+
+    async def test_network_error(self):
+        self.assertIn("Can't reach YouTube", await self._pair_with_error(OSError("no route")))
 
 
 class ListenerTest(unittest.IsolatedAsyncioTestCase):
