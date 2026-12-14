@@ -1,15 +1,18 @@
-"""Entry points: run | calibrate | discover | probe.
+"""Entry points: run | pair | calibrate | discover | probe.
 
 Detection modes (config [mode].detection or --mode):
-  auto   - use the camera if one works, otherwise fall back to ECP (no camera).
+  link   - no camera, any TV with the YouTube app. Linked with a TV code
+           (`python -m autoskip pair`); the TV itself reports when Skip is enabled.
+  auto   - link if paired; otherwise the camera if one works, otherwise ECP.
            If the camera dies mid-run (unplugged), switch to ECP and keep going.
-  camera - camera only; exit with an error if unavailable.
-  ecp    - no camera; experimental detection from Roku's media-player data.
+  camera - Roku only; camera only; exit with an error if unavailable.
+  ecp    - Roku only; no camera; experimental guess from Roku's media-player data.
 """
 
 from __future__ import annotations
 
 import argparse
+import asyncio
 import logging
 import sys
 import time
@@ -19,6 +22,7 @@ from pathlib import Path
 
 from .camera import CameraSource, CameraUnavailable
 from .ecp_detector import EcpAdDetector, ecp_available
+from . import lounge
 from .roku import RokuClient, discover
 
 log = logging.getLogger("autoskip")
@@ -30,26 +34,45 @@ DEFAULTS = {
             "skip_after_seconds": 5.5, "max_attempts_per_ad": 2},
     "loop": {"fps": 3, "confirm_frames": 2, "cooldown_seconds": 5,
              "app_check_seconds": 3, "ecp_poll_seconds": 1.0},
+    "link": {"auth_file": "lounge_auth.json", "device_name": lounge.DEFAULT_DEVICE_NAME,
+             "retry_seconds": 2.0, "max_attempts_per_ad": 3, "skip_delay_seconds": 0.0},
 }
 
+ROKU_MODES = {"camera", "ecp"}
 
-def load_config(path: str) -> dict:
+
+def load_config(path: str, required: bool = True) -> dict:
+    """Read config.toml and fill in defaults. Link mode works with no config file."""
     p = Path(path)
-    if not p.exists():
+    cfg: dict = {}
+    if p.exists():
+        try:
+            with p.open("rb") as f:
+                cfg = tomllib.load(f)
+        except tomllib.TOMLDecodeError as exc:
+            sys.exit(f"Config error in {path}: {exc}")
+    elif required:
         sys.exit(f"Config not found: {path}. Run: cp config.example.toml config.toml")
-    try:
-        with p.open("rb") as f:
-            cfg = tomllib.load(f)
-    except tomllib.TOMLDecodeError as exc:
-        sys.exit(f"Config error in {path}: {exc}")
     for section, values in DEFAULTS.items():
         cfg.setdefault(section, {})
         for k, v in values.items():
             cfg[section].setdefault(k, v)
-    if "host" not in cfg.get("roku", {}):
-        sys.exit("Set [roku].host in config.toml (find it with: python -m autoskip discover)")
-    cfg["roku"].setdefault("skip_keys", ["Select"])
+    cfg.setdefault("roku", {}).setdefault("skip_keys", ["Select"])
     return cfg
+
+
+def require_roku_host(cfg: dict) -> str:
+    host = cfg["roku"].get("host")
+    if not host:
+        sys.exit("Set [roku].host in config.toml (find it with: python -m autoskip discover)")
+    return host
+
+
+def resolve_mode(mode: str, cfg: dict) -> str:
+    """'auto' becomes 'link' when the TV is paired; otherwise stays on the Roku path."""
+    if mode == "auto" and lounge.is_paired(cfg["link"]["auth_file"]):
+        return "link"
+    return mode
 
 
 # ---------------------------------------------------------------- strategies
@@ -87,6 +110,10 @@ class CameraStrategy:
     def reset(self) -> None:
         self._hits = 0
 
+    def idle(self) -> None:
+        """Keep the camera buffer fresh while YouTube isn't in front."""
+        self.cam.grab()
+
     def close(self) -> None:
         self.cam.release()
 
@@ -102,6 +129,9 @@ class EcpStrategy:
         return self.detector.detect()
 
     def reset(self) -> None:
+        pass
+
+    def idle(self) -> None:
         pass
 
     def close(self) -> None:
@@ -125,8 +155,34 @@ def pick_strategy(mode: str, cfg: dict, roku: RokuClient):
 
 # ---------------------------------------------------------------- commands
 
+def cmd_run_link(cfg: dict, dry_run: bool) -> None:
+    lk = cfg["link"]
+    decider = lounge.AdSkipDecider(retry_seconds=lk["retry_seconds"],
+                                   max_attempts_per_ad=lk["max_attempts_per_ad"],
+                                   skip_delay_seconds=lk["skip_delay_seconds"])
+    log.info("running: mode=link dry_run=%s. Ctrl+C to stop.", dry_run)
+    try:
+        asyncio.run(lounge.run(lk["auth_file"], decider, dry_run, lk["device_name"]))
+    except lounge.LoungeUnavailable as exc:
+        sys.exit(str(exc))
+    except KeyboardInterrupt:
+        log.info("stopped")
+
+
+def cmd_pair(cfg: dict, code: str | None) -> None:
+    print("On the TV, open YouTube > Settings > Link with TV code.")
+    code = code or input("Enter the TV code: ")
+    lk = cfg["link"]
+    try:
+        name = asyncio.run(lounge.pair(code, lk["auth_file"], lk["device_name"]))
+    except (lounge.LoungeUnavailable, ValueError) as exc:
+        sys.exit(str(exc))
+    print(f"Linked to {name}. Saved {lk['auth_file']} (keep it private).")
+    print("Next: python -m autoskip run --mode link --dry-run -v")
+
+
 def cmd_run(cfg: dict, mode: str, dry_run: bool) -> None:
-    roku = RokuClient(cfg["roku"]["host"])
+    roku = RokuClient(require_roku_host(cfg))
     strategy = pick_strategy(mode, cfg, roku)
     loop = cfg["loop"]
     keys = cfg["roku"]["skip_keys"]
@@ -145,6 +201,7 @@ def cmd_run(cfg: dict, mode: str, dry_run: bool) -> None:
 
                 if not yt_front:
                     strategy.reset()
+                    strategy.idle()
                 elif strategy.should_skip() and t0 - last_press > loop["cooldown_seconds"]:
                     log.info("Skip detected (%s) -> pressing %s", strategy.name, keys)
                     if not dry_run:
@@ -202,7 +259,7 @@ def cmd_calibrate(cfg: dict) -> None:
 def cmd_probe(cfg: dict) -> None:
     """Print active app + media-player state every second. Play an ad and watch."""
     from .ecp_detector import PlayerState
-    roku = RokuClient(cfg["roku"]["host"])
+    roku = RokuClient(require_roku_host(cfg))
     try:
         while True:
             try:
@@ -219,10 +276,11 @@ def cmd_probe(cfg: dict) -> None:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(prog="autoskip", description="Auto-press Skip on YouTube ads on a Roku TV")
-    p.add_argument("command", choices=["run", "calibrate", "discover", "probe"])
+    p = argparse.ArgumentParser(prog="autoskip", description="Auto-press Skip on YouTube ads on your TV")
+    p.add_argument("command", choices=["run", "pair", "calibrate", "discover", "probe"])
+    p.add_argument("code", nargs="?", help="TV code for `pair` (asked for if left out)")
     p.add_argument("-c", "--config", default="config.toml")
-    p.add_argument("--mode", choices=["auto", "camera", "ecp"], help="override [mode].detection")
+    p.add_argument("--mode", choices=["auto", "link", "camera", "ecp"], help="override [mode].detection")
     p.add_argument("--dry-run", action="store_true", help="detect and log, but never press keys")
     p.add_argument("-v", "--verbose", action="store_true")
     a = p.parse_args()
@@ -234,9 +292,13 @@ def main() -> None:
         print("\n".join(ips) if ips else "No Roku found. Is ECP enabled and are you on the same network?")
         return
 
-    cfg = load_config(a.config)
-    mode = a.mode or cfg["mode"]["detection"]
-    if a.command == "run":
+    cfg = load_config(a.config, required=a.command in ("calibrate", "probe"))
+    mode = resolve_mode(a.mode or cfg["mode"]["detection"], cfg)
+    if a.command == "pair":
+        cmd_pair(cfg, a.code)
+    elif a.command == "run" and mode == "link":
+        cmd_run_link(cfg, a.dry_run)
+    elif a.command == "run":
         cmd_run(cfg, mode, a.dry_run)
     elif a.command == "calibrate":
         cmd_calibrate(cfg)

@@ -31,6 +31,8 @@ class CameraSource:
             raise CameraUnavailable(f"No camera at index {index}")
         self.cam.set(cv2.CAP_PROP_FRAME_WIDTH, width)
         self.cam.set(cv2.CAP_PROP_FRAME_HEIGHT, height)
+        # Keep at most one queued frame so detections aren't seconds behind the TV.
+        self.cam.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         ok, _ = self.cam.read()
         if not ok:
             self.cam.release()
@@ -50,6 +52,10 @@ class CameraSource:
         if self._failed >= self.max_failed_reads:
             raise CameraUnavailable(f"{self._failed} failed reads in a row")
         return None
+
+    def grab(self) -> None:
+        """Pull a frame without decoding it, so the buffer never goes stale."""
+        self.cam.grab()
 
     def warm_up(self, frames: int = 10) -> None:
         for _ in range(frames):

@@ -1,31 +1,48 @@
 # autoskip-TV
 
-Hands-free "Skip Ad" for YouTube on Roku TVs (TCL, Hisense and other Roku TVs, or a Roku stick).
+Hands-free "Skip Ad" for YouTube on your TV: Roku TVs (TCL, Hisense, Roku sticks), and any other TV or box with the YouTube app.
 
-A webcam watches the TV. When the YouTube **Skip** button shows up, a Raspberry Pi (or any computer) presses **OK** for you through Roku's local network API (ECP). Nothing is installed on the TV and nothing is changed in the YouTube app. The ad still loads and plays until YouTube itself offers to skip it.
+When YouTube offers to skip an ad, an always-on computer on your Wi-Fi (a Raspberry Pi, an old laptop, a NAS) presses Skip for you. Nothing is installed on the TV and nothing is changed in the YouTube app. The ad still loads and plays until YouTube itself offers to skip it.
 
-```
- ┌──────────┐  frames   ┌─────────────────────┐   HTTP :8060    ┌──────────┐
- │  Webcam  │ ────────▶ │ Pi: OpenCV detector │ ──────────────▶ │ Roku TV  │
- └──────────┘           │ + safety checks     │ keypress/Select │ YouTube  │
-                        └─────────────────────┘                 └──────────┘
-```
-
-## Detection modes: with or without a camera
-
-| Mode | Needs | How it works | Reliability |
-|---|---|---|---|
-| `camera` | Webcam + OpenCV | Looks for the Skip button on screen | High, after calibration |
-| `ecp` | Nothing extra | Reads Roku's `/query/media-player`; a short YouTube stream is treated as an ad | **Experimental.** Depends on firmware, and may skip real videos shorter than `max_ad_seconds` |
-| `auto` (default) | — | Uses the camera if one works, otherwise ECP. If the camera is unplugged mid-run, it switches to ECP and keeps going | — |
+## Quick start (no camera, about 5 minutes)
 
 ```bash
-python -m autoskip run                 # auto
-python -m autoskip run --mode ecp      # force camera-free
-python -m autoskip run --mode camera   # force camera
+git clone https://github.com/bluebricks7/autoskip-TV.git
+cd autoskip-TV
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m autoskip pair                 # type the code from YouTube > Settings > Link with TV code
+python -m autoskip run --dry-run -v     # play a video with an ad; watch the log
+python -m autoskip run                  # live
 ```
 
-With no camera, all you need is any always-on computer on your Wi-Fi (a Pi, an old laptop, a NAS) running Python 3.11+.
+## How it works: three modes
+
+| Mode | TVs | Needs | How it knows Skip is ready | Reliability |
+|---|---|---|---|---|
+| `link` (recommended) | Any TV with the YouTube app | Nothing extra | The TV's YouTube app reports ad state to linked devices ("Link with TV code"), including whether Skip is enabled. autoskip-TV then sends YouTube's own skip command | Good. Uses an unofficial YouTube interface, so it can break if YouTube changes it |
+| `camera` | Roku | Webcam + OpenCV | A webcam aimed at the TV looks for the Skip button, then presses OK through Roku's LAN API (ECP) | High, after calibration |
+| `ecp` | Roku | Nothing extra | Guesses from Roku's `/query/media-player`: a short YouTube stream is treated as an ad | **Experimental, unverified.** May not work on your firmware, and may skip real videos shorter than `max_ad_seconds` |
+
+`auto` (the default) uses `link` once you've paired. Otherwise it uses the camera if one works, then ECP.
+
+```
+ link:    ┌──────────────┐  ad events (Skip enabled)  ┌───────────────┐
+          │ Pi / laptop  │ ◀───────────────────────── │ TV: YouTube   │
+          │ autoskip-TV  │ ─────── skip ad ─────────▶ │ app           │
+          └──────────────┘    (via YouTube's servers) └───────────────┘
+
+ camera:  ┌────────┐ frames ┌─────────────────────┐ HTTP :8060 keypress ┌─────────┐
+          │ Webcam │ ─────▶ │ Pi: OpenCV detector │ ──────────────────▶ │ Roku TV │
+          └────────┘        └─────────────────────┘                     └─────────┘
+```
+
+### Link mode details
+
+- Pair once with `python -m autoskip pair`. The link is saved in `lounge_auth.json`. Treat that file like a password, since it lets the holder control YouTube on your TV. It's in `.gitignore`.
+- The TV shows "autoskip-TV" as a connected device. Unlink it any time in YouTube > Settings > Linked devices.
+- `skip_delay_seconds` in `[link]` lets an ad run a little longer after Skip appears, if you want creators to get the view.
+- Similar prior work: [iSponsorBlockTV](https://github.com/dmunozv04/iSponsorBlockTV) (GPLv3) uses the same interface to skip sponsor segments and ads. autoskip-TV stays small and MIT-licensed, and keeps the camera mode for when linking isn't possible.
 
 ## What it won't do
 
@@ -41,7 +58,9 @@ With no camera, all you need is any always-on computer on your Wi-Fi (a Pi, an o
 | USB webcam (720p or better) | Aimed at the TV so it can see the bottom-right corner |
 | Mount or tripod | The camera must not move after you calibrate |
 
-## Setup
+## Roku camera and ECP setup
+
+You only need this section if you don't want to use link mode.
 
 ### 1. Enable ECP on the Roku
 
@@ -53,7 +72,7 @@ Go to **Settings → System → Advanced system settings → Control by mobile a
 git clone https://github.com/bluebricks7/autoskip-TV.git
 cd autoskip-TV
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-camera.txt   # camera mode only; ECP mode needs nothing
 cp config.example.toml config.toml
 ```
 
@@ -101,10 +120,17 @@ journalctl -u autoskip -f
 
 ## Safety checks built in
 
-- **Only acts when YouTube is in front.** It checks `/query/active-app` (YouTube = app id `837`).
-- **Needs consecutive detections** (`confirm_frames`), so one noisy frame doesn't trigger a press.
+- **Link mode only presses when the TV says Skip is enabled**, at most 3 times per ad, 2 seconds apart. It never sends OK, so it can't pause your video.
+- **Camera/ECP: only acts when YouTube is in front.** It checks `/query/active-app` (YouTube = app id `837`).
+- **Camera: needs consecutive detections** (`confirm_frames`), so one noisy frame doesn't trigger a press.
 - **Cooldown** (`cooldown_seconds`), so a press can never double up and pause your video.
 - **`--dry-run`** mode for testing.
+
+## Development
+
+```bash
+python -m unittest discover -s tests -t .   # no TV, camera or network needed
+```
 
 ## OCR mode (no templates)
 
@@ -114,13 +140,9 @@ sudo apt install tesseract-ocr && pip install pytesseract
 
 Then set `mode = "ocr"` in the config. It's slower, so drop `fps` to 1–2 on a Pi.
 
-## Roadmap ideas
+## Roadmap
 
-- [x] Camera-free ECP mode (experimental)
-- [ ] Collect `probe` reports from different Roku models to tune ECP mode
-- [ ] Auto-calibration (find the Skip button without manual cropping)
-- [ ] Android TV / Google TV build using an Accessibility Service
-- [ ] Small web UI for live ROI preview
+See [NEXT_STEPS.md](NEXT_STEPS.md).
 
 ## License
 

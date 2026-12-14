@@ -3,3 +3,5 @@ __pycache__/
 .venv/
 config.toml
 templates/_*.jpg
+lounge_auth.json
+lounge_auth.json.tmp

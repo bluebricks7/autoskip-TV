@@ -1,10 +1,23 @@
 # Copy to config.toml and edit.
 
+# Link mode (recommended) needs no config file at all: just run
+#   python -m autoskip pair
+#   python -m autoskip run
+# Everything below the [link] section is only for the Roku camera/ECP modes.
+
 [mode]
-# auto   = use the camera if one works, else fall back to camera-free ECP mode
-# camera = camera only (error if missing)
-# ecp    = no camera, uses Roku media-player data (EXPERIMENTAL)
+# auto   = link if paired; else the camera if one works; else Roku ECP
+# link   = any TV with the YouTube app, no camera (pair first)
+# camera = Roku only, webcam watches for the Skip button
+# ecp    = Roku only, no camera, guesses from media-player data (EXPERIMENTAL)
 detection = "auto"
+
+[link]
+auth_file = "lounge_auth.json"   # written by `pair`; keep it private
+device_name = "autoskip-TV"      # shown on the TV as a linked device
+skip_delay_seconds = 0           # wait this long after Skip appears
+retry_seconds = 2                # gap between retries if a press is dropped
+max_attempts_per_ad = 3
 
 [roku]
 host = "192.168.1.50"        # find it with: python -m autoskip discover

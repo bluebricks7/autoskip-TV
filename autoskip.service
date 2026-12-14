@@ -1,12 +1,12 @@
 [Unit]
-Description=roku-autoskip
+Description=autoskip-TV
 After=network-online.target
 Wants=network-online.target
 
 [Service]
 User=pi
-WorkingDirectory=/home/pi/roku-autoskip
-ExecStart=/home/pi/roku-autoskip/.venv/bin/python -m autoskip run
+WorkingDirectory=/home/pi/autoskip-TV
+ExecStart=/home/pi/autoskip-TV/.venv/bin/python -m autoskip run
 Restart=on-failure
 RestartSec=5
 
