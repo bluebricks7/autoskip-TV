@@ -35,7 +35,8 @@ jobs:
       # Puts the first problems on the run's summary page, so there's no need to dig through the log.
       - name: Summarize problems
         if: failure()
-        run: grep -E '^e: |error:|Error:|FAILED|What went wrong' -A1 build.log | grep -v '^--' | head -10 | sed 's/^/::error::/'
+        run: |
+          grep -E '^e: |error:|Error:|FAILED|What went wrong' -A1 build.log | grep -v '^--' | head -10 | sed 's/^/::error::/'
 
       - name: Collect APK
         run: mkdir -p ../dist && cp app/build/outputs/apk/debug/app-debug.apk ../dist/autoskip-TV.apk
