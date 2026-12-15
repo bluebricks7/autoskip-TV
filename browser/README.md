@@ -2,6 +2,13 @@
 
 A Chrome or Edge extension that clicks YouTube's **Skip** button when it appears, on any computer. It doesn't need the TV link: it watches the YouTube player in that browser.
 
+YouTube ignores clicks made by page code, so the extension sends a real mouse click through Chrome's debugger interface. Two things you'll see because of that:
+
+- When you install it, Chrome warns that it can **read and change all your data on all websites**. That's what Chrome says for any extension with debugger access. It only acts on youtube.com.
+- Each time it skips, Chrome shows a bar for a moment: **"autoskip-TV started debugging this browser"**. It closes again right after the click. Don't press Cancel on it, or that click won't happen.
+
+It only clicks when the middle of the Skip button is visible, so it never clicks something else that's on top.
+
 Like the TV and phone versions, it only clicks Skip once YouTube offers it, at most 3 times per ad, 2 seconds apart. Unskippable ads still play. It recognises the English button label if YouTube renames the button's classes.
 
 ## Install (Chrome or Edge)

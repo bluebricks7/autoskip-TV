@@ -2,6 +2,9 @@
 // It only clicks a Skip button YouTube itself shows, so unskippable ads still play.
 // Same rules as the TV and phone versions: at most 3 clicks per ad, at least 2 seconds apart.
 //
+// YouTube ignores clicks made by page code, so the click itself is a real mouse click sent by
+// background.js. This script finds the button and makes sure the click would land on it.
+//
 // Runs as a content script on youtube.com. The functions are also exported for tests (Node).
 
 const Autoskip = (() => {
@@ -53,21 +56,44 @@ const Autoskip = (() => {
     return null
   }
 
+  /**
+   * Where to click, in page coordinates, or null if the middle of the button isn't visible:
+   * scrolled away, covered by something, or outside the window. A real click lands on whatever
+   * is at that point, so it must be the button.
+   */
+  function clickPoint(doc, button) {
+    const r = button.getBoundingClientRect()
+    if (!r.width || !r.height) return null
+    const x = r.left + r.width / 2
+    const y = r.top + r.height / 2
+    const view = doc.defaultView
+    if (view && (x < 0 || y < 0 || x > view.innerWidth || y > view.innerHeight)) return null
+    const hit = doc.elementFromPoint(x, y)
+    if (!hit || !(hit === button || button.contains(hit))) return null
+    return { x, y }
+  }
+
   class Skipper {
-    constructor({ doc, onSkip = () => {}, now = () => Date.now(), retryMs = 2000, maxAttempts = 3 }) {
-      Object.assign(this, { doc, onSkip, now, retryMs, maxAttempts })
+    /**
+     * click(button) presses the button and returns true, false, or a Promise of either.
+     * onSkip(first) is called after a press that worked; first is false for a retry.
+     */
+    constructor({ doc, click, onSkip = () => {}, now = () => Date.now(), retryMs = 2000, maxAttempts = 3 }) {
+      Object.assign(this, { doc, click, onSkip, now, retryMs, maxAttempts })
       this.button = null
       this.attempts = 0
       this.lastClick = -Infinity
+      this.busy = false
     }
 
-    /** Looks once; clicks if Skip is shown. Returns true if it clicked. */
+    /** Looks once; presses Skip if it's shown. Returns true if it tried. */
     tick() {
       if (!adShowing(this.doc)) {
         this.button = null // the ad is over
         this.attempts = 0
         return false
       }
+      if (this.busy) return false
       const button = findSkipButton(this.doc)
       if (!button) return false
       if (button !== this.button) {
@@ -78,13 +104,20 @@ const Autoskip = (() => {
       if (this.attempts >= this.maxAttempts || t - this.lastClick < this.retryMs) return false
       this.attempts++
       this.lastClick = t
-      button.click()
-      this.onSkip(this.attempts === 1)
+      const first = this.attempts === 1
+      this.busy = true
+      Promise.resolve()
+        .then(() => this.click(button))
+        .then(
+          ok => ok && this.onSkip(first),
+          () => {},
+        )
+        .finally(() => (this.busy = false))
       return true
     }
   }
 
-  return { findSkipButton, adShowing, Skipper, SKIP_LABEL }
+  return { findSkipButton, adShowing, clickPoint, Skipper, SKIP_LABEL }
 })()
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -99,8 +132,14 @@ if (typeof module !== 'undefined' && module.exports) {
   })
   const skipper = new Autoskip.Skipper({
     doc: document,
+    click: async button => {
+      const point = Autoskip.clickPoint(document, button)
+      if (!point) return false // not visible: retry once it is
+      const answer = await chrome.runtime.sendMessage({ type: 'skip', ...point })
+      if (!answer || !answer.ok) console.debug('[autoskip-TV] click failed:', answer && answer.error)
+      return !!(answer && answer.ok)
+    },
     onSkip: first => {
-      console.debug('[autoskip-TV] clicked Skip')
       if (first) store.get({ skipped: 0 }, v => store.set({ skipped: v.skipped + 1 }))
     },
   })
