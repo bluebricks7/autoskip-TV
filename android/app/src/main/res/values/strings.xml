@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">autoskip-TV</string>
+    <string name="youtube_service_description">Presses Skip on ads in the YouTube app on this phone, once YouTube shows the Skip button. It only looks at the YouTube app and only presses its Skip button. Unskippable ads still play.</string>
 </resources>

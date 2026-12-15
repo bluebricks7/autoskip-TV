@@ -231,3 +231,35 @@ class LoungeClientTest {
     assertEquals(listOf("unlinked"), recorder.log)
   }
 }
+
+class ButtonSkipperTest {
+  private var now = 0L
+  private val skipper = io.github.bluebricks7.autoskip.lounge.ButtonSkipper(clock = { now })
+
+  @Test
+  fun recognisesOnlyTheSkipButton() {
+    val isSkip = io.github.bluebricks7.autoskip.lounge.ButtonSkipper::isSkipButton
+    assertTrue(isSkip("com.google.android.youtube:id/skip_ad_button", null, null))
+    assertTrue(isSkip(null, " Skip ", null))
+    assertTrue(isSkip(null, null, "Skip ad"))
+    assertTrue(isSkip(null, "Skip ads", null))
+    assertFalse(isSkip(null, "Skip this video in 5", null))
+    assertFalse(isSkip("com.google.android.youtube:id/next_button", "Next", null))
+    assertFalse(isSkip("com.example:id/skip_intro", "Skip intro", null))
+  }
+
+  @Test
+  fun pressesThreeTimesPerAdAndStartsAgainForTheNextAd() {
+    assertTrue(skipper.skipShown())
+    now += 500
+    assertFalse(skipper.skipShown()) // too soon
+    now += 1_500
+    assertTrue(skipper.skipShown())
+    now += 2_000
+    assertTrue(skipper.skipShown())
+    now += 2_000
+    assertFalse(skipper.skipShown()) // used up
+    now += 10_000 // the button was gone for a while: the next ad
+    assertTrue(skipper.skipShown())
+  }
+}

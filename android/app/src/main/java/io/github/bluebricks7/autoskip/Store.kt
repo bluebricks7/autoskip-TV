@@ -34,6 +34,11 @@ class Store(context: Context) {
     get() = prefs.getInt("skipped", 0)
     set(value) = prefs.edit().putInt("skipped", value).apply()
 
+  /** Ads skipped in the YouTube app on this phone. */
+  var phoneSkipped: Int
+    get() = prefs.getInt("phoneSkipped", 0)
+    set(value) = prefs.edit().putInt("phoneSkipped", value).apply()
+
   /** Recent activity, newest first. Never contains link tokens. */
   val activity: String
     get() = prefs.getString("activity", "").orEmpty()

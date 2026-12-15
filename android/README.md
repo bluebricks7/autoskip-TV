@@ -21,6 +21,15 @@ The app keeps a quiet notification while it's linked; Android requires one for a
 
 If a computer is also running `python -m autoskip run`, stop it, so the two don't both press Skip.
 
+## YouTube on the phone itself (optional)
+
+The app can also press Skip in the YouTube app on the phone. Android only allows this through Accessibility, so it's a separate switch, off until you turn it on:
+
+1. In the app, tap **Turn on in Accessibility settings**, then **Installed apps > autoskip-TV**, and switch it on.
+2. If Android says the setting is restricted (apps installed outside the Play Store get this): open the app's settings, tap **⋮** at the top right, choose **Allow restricted settings**, and try step 1 again.
+
+It only receives events from the YouTube app and only presses its Skip button, at most 3 times per ad, 2 seconds apart. It recognises the button by its id, or by the English label "Skip", "Skip ad" or "Skip ads".
+
 ## How it works
 
 - `lounge/LoungeClient.kt` is a small client for the interface YouTube's TV app uses with linked devices, ported from the parts of [pyytlounge](https://github.com/FabioGNR/pyytlounge) (MIT) the Python version uses. `lounge/SkipRunner.kt` keeps it linked and reconnects; `lounge/AdSkipDecider.kt` has the same rules as the Python version: press only when the TV says Skip is enabled, at most 3 times per ad, 2 seconds apart.

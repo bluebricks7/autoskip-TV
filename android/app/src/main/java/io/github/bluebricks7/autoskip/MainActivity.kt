@@ -30,7 +30,7 @@ import io.github.bluebricks7.autoskip.lounge.PairingRefused
 import java.io.IOException
 import kotlin.concurrent.thread
 
-/** The only screen: link the TV, switch skipping on or off, and see what happened. */
+/** The only screen: link the TV, switch skipping on or off, set up the YouTube app, and see what happened. */
 @SuppressLint("SetTextI18n", "UseSwitchCompatOrMaterialCode") // English only; no AndroidX needed
 class MainActivity : Activity() {
   private lateinit var store: Store
@@ -44,6 +44,8 @@ class MainActivity : Activity() {
   private lateinit var onOff: Switch
   private lateinit var batterySection: LinearLayout
   private lateinit var activity: TextView
+  private lateinit var phoneStatus: TextView
+  private lateinit var phoneButton: Button
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -75,6 +77,11 @@ class MainActivity : Activity() {
     val power = getSystemService(PowerManager::class.java)
     batterySection.visibility = visibleIf(linked && !power.isIgnoringBatteryOptimizations(packageName))
     activity.text = store.activity.ifEmpty { "Nothing yet" }
+    val phoneOn = YouTubeSkipService.isOn(this)
+    phoneStatus.text =
+        if (phoneOn) "On. Ads skipped in the YouTube app: ${store.phoneSkipped}"
+        else "Off. Turn it on in Accessibility settings: tap the button, then Installed apps > autoskip-TV."
+    phoneButton.text = if (phoneOn) "Turn off in Accessibility settings" else "Turn on in Accessibility settings"
   }
 
   private fun link() {
@@ -136,6 +143,10 @@ class MainActivity : Activity() {
     startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
   }
 
+  private fun openAccessibilitySettings() {
+    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+  }
+
   private fun openAppSettings() {
     startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
   }
@@ -185,6 +196,18 @@ class MainActivity : Activity() {
             button("Open app settings") { openAppSettings() },
             button("Unlink TV") { confirmUnlink() })
     activity = text("", 14f).apply { setTextIsSelectable(true) }
+    phoneStatus = text("", 16f)
+    phoneButton = button("") { openAccessibilitySettings() }
+    val phoneSection =
+        column(
+            heading("YouTube on this phone"),
+            phoneStatus,
+            phoneButton,
+            text(
+                "If Android says the setting is restricted: open app settings, tap ⋮ (top right) > " +
+                    "Allow restricted settings, then try again.",
+                14f),
+            button("Open app settings") { openAppSettings() })
 
     val content =
         column(
@@ -193,6 +216,7 @@ class MainActivity : Activity() {
             count,
             linkSection,
             linkedSection,
+            phoneSection,
             heading("Recent activity"),
             activity)
     content.setPadding(dp(20), dp(20), dp(20), dp(20))
