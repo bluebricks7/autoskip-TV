@@ -1,0 +1,37 @@
+# autoskip-TV for Android
+
+The same link mode as the Python version, as a phone app: no computer or Pi needed. Link your TV once, and the phone presses Skip on the TV's YouTube ads from then on, with the phone locked in your pocket. It doesn't need to be on the same Wi-Fi as the TV, since the link goes through YouTube's servers.
+
+Android 10 or newer.
+
+## Install
+
+1. Open the latest successful run of the **Android** workflow on GitHub (**Actions > Android**), and download **autoskip-TV-apk** at the bottom of the page (GitHub sign-in needed).
+2. Open the downloaded zip and tap **autoskip-TV.apk**. Android asks you to allow installs from your browser or file manager the first time.
+   - Samsung: if the install is blocked, turn off **Settings > Security and privacy > Auto Blocker** for the install, then turn it back on.
+
+## Set up (once)
+
+1. On the TV, open **YouTube > Settings > Link with TV code**.
+2. In the app, type the code and tap **Link TV**. Allow notifications when asked.
+3. Tap **Allow in background**.
+4. Samsung and some other phones still close background apps: open the app's settings with **Open app settings**, tap **Battery**, choose **Unrestricted**.
+
+The app keeps a quiet notification while it's linked; Android requires one for apps that run in the background. You can hide it: long-press it and turn off **TV link**.
+
+If a computer is also running `python -m autoskip run`, stop it, so the two don't both press Skip.
+
+## How it works
+
+- `lounge/LoungeClient.kt` is a small client for the interface YouTube's TV app uses with linked devices, ported from the parts of [pyytlounge](https://github.com/FabioGNR/pyytlounge) (MIT) the Python version uses. `lounge/SkipRunner.kt` keeps it linked and reconnects; `lounge/AdSkipDecider.kt` has the same rules as the Python version: press only when the TV says Skip is enabled, at most 3 times per ad, 2 seconds apart.
+- `SkipService` runs it as a foreground service. It reconnects when the phone moves between Wi-Fi and mobile data, holds the processor awake for up to a minute while an ad plays, starts again after a restart, and checks in every 15 minutes in case Android paused it.
+- The link is saved in the app's private storage and left out of backups, since it lets the holder control YouTube on the TV.
+
+## Build
+
+```bash
+cd android
+./gradlew testDebugUnitTest assembleDebug   # APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+The unit tests need no phone, TV or network.

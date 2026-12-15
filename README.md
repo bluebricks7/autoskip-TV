@@ -16,6 +16,10 @@ python -m autoskip run --dry-run -v     # play a video with an ad; watch the log
 python -m autoskip run                  # live
 ```
 
+## Android phone instead of a computer
+
+The [Android app](android/README.md) does the same as link mode, from your phone in the background. No Pi or always-on computer needed.
+
 ## How it works: three modes
 
 | Mode | TVs | Needs | How it knows Skip is ready | Reliability |
