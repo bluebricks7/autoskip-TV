@@ -16,6 +16,10 @@ python -m autoskip run --dry-run -v     # play a video with an ad; watch the log
 python -m autoskip run                  # live
 ```
 
+## YouTube in a browser
+
+The [browser extension](browser/README.md) clicks Skip in Chrome or Edge on any computer.
+
 ## How it works: three modes
 
 | Mode | TVs | Needs | How it knows Skip is ready | Reliability |

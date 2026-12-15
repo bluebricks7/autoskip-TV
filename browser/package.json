@@ -1,0 +1,11 @@
+{
+  "name": "autoskip-tv-browser",
+  "private": true,
+  "description": "Tests for the autoskip-TV browser extension. The extension itself has no dependencies.",
+  "scripts": {
+    "test": "node --test \"test/*.test.js\""
+  },
+  "devDependencies": {
+    "jsdom": "^26.1.0"
+  }
+}
