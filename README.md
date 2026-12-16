@@ -18,7 +18,11 @@ python -m autoskip run                  # live
 
 ## Android phone instead of a computer
 
-The [Android app](android/README.md) does the same as link mode, from your phone in the background. No Pi or always-on computer needed.
+The [Android app](android/README.md) does the same as link mode, from your phone in the background. No Pi or always-on computer needed. It can also press Skip in the YouTube app on the phone itself.
+
+## YouTube in a browser
+
+The [browser extension](browser/README.md) clicks Skip in Chrome or Edge on any computer.
 
 ## How it works: three modes
 
