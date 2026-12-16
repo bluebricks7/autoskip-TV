@@ -9,6 +9,6 @@ class StartReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
     val store = Store(context)
-    if (store.enabled && store.auth != null) SkipService.start(context)
+    if (store.enabled && store.tvs.isNotEmpty()) SkipService.start(context)
   }
 }

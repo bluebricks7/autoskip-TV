@@ -17,6 +17,10 @@ Android 10 or newer.
 3. Tap **Allow in background**.
 4. Samsung and some other phones still close background apps: open the app's settings with **Open app settings**, tap **Battery**, choose **Unrestricted**.
 
+## More than one TV
+
+Tap **Add another TV** and link it the same way, with the code from that TV. The app asks what to call each TV; you can rename or unlink one from its row. All linked TVs are watched at the same time, and the app says which TV each skip was on. A TV that's off shows as not connected until it's turned on.
+
 The app keeps a quiet notification while it's linked; Android requires one for apps that run in the background. You can hide it: long-press it and turn off **TV link**.
 
 If a computer is also running `python -m autoskip run`, stop it, so the two don't both press Skip.

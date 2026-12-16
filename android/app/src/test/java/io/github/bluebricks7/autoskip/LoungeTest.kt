@@ -263,3 +263,38 @@ class ButtonSkipperTest {
     assertTrue(skipper.skipShown())
   }
 }
+
+class TvListTest {
+  private val tvList = io.github.bluebricks7.autoskip.lounge.TvList
+  private val den = LoungeAuth("A", "t1", "d1", "Den")
+  private val bedroom = LoungeAuth("B", null, "d2", "Bedroom")
+
+  @Test
+  fun savesAndReadsBack() {
+    assertEquals(listOf(den, bedroom), tvList.decode(tvList.encode(listOf(den, bedroom))))
+    assertEquals(emptyList<LoungeAuth>(), tvList.decode(null))
+    assertEquals(emptyList<LoungeAuth>(), tvList.decode("{not json"))
+  }
+
+  @Test
+  fun linkingAgainReplacesInPlace() {
+    val again = LoungeAuth("A", "t9", "d9", "Den")
+    assertEquals(listOf(again, bedroom), tvList.upsert(listOf(den, bedroom), again))
+    assertEquals(listOf(den, bedroom), tvList.upsert(listOf(den), bedroom))
+  }
+
+  @Test
+  fun newTokensKeepTheChosenNameAndNeverBringBackAnUnlinkedTv() {
+    val fresh = LoungeAuth("A", "t2", "d1", "YouTube on TV")
+    assertEquals(listOf(den.copy(loungeToken = "t2"), bedroom), tvList.withNewTokens(listOf(den, bedroom), fresh))
+    assertNull(tvList.withNewTokens(listOf(bedroom), fresh))
+  }
+
+  @Test
+  fun suggestsNamesThatArentTaken() {
+    assertEquals("TV", tvList.suggestName(emptyList()))
+    assertEquals("TV", tvList.suggestName(listOf(den)))
+    assertEquals("TV 2", tvList.suggestName(listOf(den.copy(screenName = "TV"))))
+    assertEquals("TV 3", tvList.suggestName(listOf(den.copy(screenName = "TV"), bedroom.copy(screenName = "tv 2"))))
+  }
+}

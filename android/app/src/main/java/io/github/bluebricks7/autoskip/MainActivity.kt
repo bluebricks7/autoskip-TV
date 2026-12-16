@@ -30,12 +30,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import io.github.bluebricks7.autoskip.lounge.LoungeAuth
 import io.github.bluebricks7.autoskip.lounge.LoungeClient
 import io.github.bluebricks7.autoskip.lounge.PairingRefused
+import io.github.bluebricks7.autoskip.lounge.TvList
 import java.io.IOException
 import kotlin.concurrent.thread
 
-/** The only screen: link the TV, switch skipping on or off, set up the YouTube app, and see what happened. */
+/** The only screen: link TVs, switch skipping on or off, set up the YouTube app, and see what happened. */
 @SuppressLint("SetTextI18n", "UseSwitchCompatOrMaterialCode") // English only; no AndroidX needed
 class MainActivity : Activity() {
   private lateinit var store: Store
@@ -47,6 +49,9 @@ class MainActivity : Activity() {
   private lateinit var tvStatus: TextView
   private lateinit var linkSection: LinearLayout
   private lateinit var linkedSection: LinearLayout
+  private lateinit var tvList: LinearLayout
+  private lateinit var addTvButton: Button
+  private lateinit var cancelAddButton: Button
   private lateinit var code: EditText
   private lateinit var linkButton: Button
   private lateinit var message: TextView
@@ -57,8 +62,8 @@ class MainActivity : Activity() {
   private lateinit var batteryCard: LinearLayout
   private lateinit var activity: TextView
   private lateinit var moreActivity: Button
-  private lateinit var unlinkButton: Button
   private var showAllActivity = false
+  private var addingTv = false
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -72,7 +77,7 @@ class MainActivity : Activity() {
     super.onStart()
     Status.onChange = { refresh() }
     // Android may have closed the service; opening the app always brings it back.
-    if (store.enabled && store.auth != null) SkipService.start(this)
+    if (store.enabled && store.tvs.isNotEmpty()) SkipService.start(this)
     refresh()
   }
 
@@ -84,24 +89,32 @@ class MainActivity : Activity() {
   // ---------------------------------------------------------------- state
 
   private fun refresh() {
-    val auth = store.auth
-    val linked = auth != null
+    val tvs = store.tvs
+    val linked = tvs.isNotEmpty()
+    if (!linked) addingTv = false
     tvCount.text = store.skipped.toString()
     phoneCount.text = store.phoneSkipped.toString()
 
-    linkSection.visibility = visibleIf(!linked)
+    linkSection.visibility = visibleIf(!linked || addingTv)
+    cancelAddButton.visibility = visibleIf(linked && addingTv)
     linkedSection.visibility = visibleIf(linked)
-    unlinkButton.visibility = visibleIf(linked)
+    addTvButton.visibility = visibleIf(linked && !addingTv)
     if (tvSwitch.isChecked != store.enabled) tvSwitch.isChecked = store.enabled
+    tvSwitch.text = if (tvs.size > 1) "Skip ads on the TVs" else "Skip ads on the TV"
+
+    val states = tvs.map { Status.of(it.screenId)?.kind }
     val (tvText, tvColor) =
         when {
           !linked -> "Not linked yet" to c.muted
           !store.enabled -> "Off" to c.muted
-          Status.text.startsWith("Linked") -> Status.text to c.good
-          else -> Status.text to c.warn
+          states.all { it == Status.Kind.LINKED } -> "Linked" to c.good
+          states.any { it == Status.Kind.PROBLEM } -> "Not connected" to c.warn
+          else -> "Connecting" to c.warn
         }
     tvStatus.text = tvText
     dot(tvDot, tvColor)
+    tvList.removeAllViews()
+    tvs.forEach { tvList.addView(tvRow(it), margins(bottom = 4)) }
 
     val phoneOn = YouTubeSkipService.isOn(this)
     phoneStatus.text = if (phoneOn) "On" else "Off"
@@ -135,9 +148,13 @@ class MainActivity : Activity() {
     thread(name = "pair") {
       val problem =
           try {
-            store.auth = LoungeClient(SkipService.DEVICE_NAME).pair(digits)
+            val tv = LoungeClient(SkipService.DEVICE_NAME).pair(digits)
+            val known = store.tvs.firstOrNull { it.screenId == tv.screenId }
+            val name = known?.screenName ?: TvList.suggestName(store.tvs)
+            store.saveTv(tv.copy(screenName = name))
             store.enabled = true
-            store.addActivity("TV linked")
+            store.addActivity("$name linked")
+            linkedTv = tv.screenId
             null
           } catch (_: PairingRefused) {
             "That code didn't work. It may be mistyped or expired: get a new one on the TV and try again."
@@ -148,6 +165,8 @@ class MainActivity : Activity() {
     }
   }
 
+  @Volatile private var linkedTv: String? = null
+
   private fun linkFinished(problem: String?) {
     if (isDestroyed) return
     linkButton.isEnabled = true
@@ -155,7 +174,10 @@ class MainActivity : Activity() {
     message.text = problem.orEmpty()
     if (problem != null) return
     code.text.clear()
+    addingTv = false
     SkipService.start(this)
+    // YouTube calls every TV "YouTube on TV", so ask what to call this one.
+    store.tvs.firstOrNull { it.screenId == linkedTv }?.let { askName(it, title = "TV linked. What should it be called?") }
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
       requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
@@ -163,20 +185,83 @@ class MainActivity : Activity() {
     refresh()
   }
 
-  private fun confirmUnlink() {
+  private fun askName(tv: LoungeAuth, title: String = "Rename TV") {
+    val field =
+        EditText(this).apply {
+          setText(tv.screenName.orEmpty())
+          hint = "For example: Living room"
+          setSingleLine()
+          setSelectAllOnFocus(true)
+        }
+    val frame = LinearLayout(this).apply { setPadding(dp(20), dp(8), dp(20), 0); addView(field, matchWidth()) }
     AlertDialog.Builder(this)
-        .setTitle("Unlink this TV?")
-        .setMessage("Ads on the TV won't be skipped until you link it again with a new code.")
+        .setTitle(title)
+        .setView(frame)
+        .setPositiveButton("Save") { _, _ ->
+          val name = field.text.toString().trim()
+          if (name.isNotEmpty()) {
+            store.renameTv(tv.screenId, name)
+            refresh()
+          }
+        }
+        .setNegativeButton("Cancel", null)
+        .show()
+    field.requestFocus()
+  }
+
+  private fun confirmUnlink(tv: LoungeAuth) {
+    val name = tv.screenName ?: "this TV"
+    AlertDialog.Builder(this)
+        .setTitle("Unlink $name?")
+        .setMessage("Ads on $name won't be skipped until you link it again with a new code.")
         .setPositiveButton("Unlink") { _, _ ->
-          store.enabled = false
-          store.auth = null
-          SkipService.stop(this)
-          store.addActivity("TV unlinked")
+          store.removeTv(tv.screenId)
+          store.addActivity("$name unlinked")
+          SkipService.start(this) // stops that TV's link, and the service if no TVs are left
           refresh()
         }
         .setNegativeButton("Cancel", null)
         .show()
   }
+
+  /** One linked TV: its name and status, with Rename and Unlink. */
+  private fun tvRow(tv: LoungeAuth): View {
+    val state = Status.of(tv.screenId)
+    val (status, color) =
+        when {
+          !store.enabled -> "Off" to c.muted
+          state == null -> "Connecting" to c.warn
+          state.kind == Status.Kind.LINKED -> state.text to c.good
+          else -> state.text to c.warn
+        }
+    val dotView = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)) }
+    dot(dotView, color)
+    val names =
+        column(text(tv.screenName ?: "TV", 16f, c.onSurface, bold = true), text(status, 13f, c.muted)).apply {
+          layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+    return row(
+            dotView,
+            space(12),
+            names,
+            smallButton("Rename", c.primary) { askName(tv) },
+            smallButton("Unlink", c.error) { confirmUnlink(tv) })
+        .apply {
+          gravity = Gravity.CENTER_VERTICAL
+          background = rounded(c.background, 14)
+          setPadding(dp(14), dp(8), dp(4), dp(8))
+        }
+  }
+
+  private fun smallButton(label: String, color: Int, onClick: () -> Unit) =
+      button(label, Style.TEXT, onClick).apply {
+        setTextColor(color)
+        textSize = 14f
+        minHeight = dp(40)
+        minWidth = 0
+        minimumWidth = 0
+        setPadding(dp(10), 0, dp(10), 0)
+      }
 
   @SuppressLint("BatteryLife") // staying linked in the background is the app's whole purpose
   private fun allowBackground() {
@@ -206,7 +291,7 @@ class MainActivity : Activity() {
     phoneCount = text("0", 32f, c.onSurface, bold = true)
     content.addView(
         row(
-            stat(tvCount, "skipped on the TV"),
+            stat(tvCount, "skipped on TVs"),
             space(12),
             stat(phoneCount, "skipped on this phone")),
         margins(bottom = 16))
@@ -238,6 +323,13 @@ class MainActivity : Activity() {
             code.withMargins(top = 12, bottom = 12),
             linkButton,
             message.withMargins(top = 8))
+    cancelAddButton =
+        button("Cancel", Style.TEXT) {
+          addingTv = false
+          message.text = ""
+          refresh()
+        }
+    linkSection.addView(cancelAddButton, matchWidth())
     tvSwitch =
         Switch(this).apply {
           text = "Skip ads on the TV"
@@ -252,13 +344,23 @@ class MainActivity : Activity() {
             refresh()
           }
         }
+    tvList = column()
+    addTvButton =
+        button("Add another TV", Style.TONAL) {
+          addingTv = true
+          message.text = ""
+          refresh()
+          code.requestFocus()
+        }
     linkedSection =
         column(
+            tvList.withMargins(bottom = 8),
             tvSwitch,
             text("Works with the phone locked. You don't need a new code again.", 14f, c.muted)
-                .withMargins(top = 4))
+                .withMargins(top = 4, bottom = 12),
+            addTvButton)
     content.addView(
-        card(cardHeader("TV", tvDot, tvStatus), linkSection, linkedSection), margins(bottom = 12))
+        card(cardHeader("TVs", tvDot, tvStatus), linkedSection, linkSection), margins(bottom = 12))
 
     // Keep running in the background
     batteryCard =
@@ -316,10 +418,7 @@ class MainActivity : Activity() {
         margins(bottom = 20))
 
     // Footer
-    unlinkButton =
-        button("Unlink TV", Style.TEXT) { confirmUnlink() }.apply { setTextColor(c.error) }
-    content.addView(
-        row(button("App settings", Style.TEXT) { openAppSettings() }, View(this).weighted(), unlinkButton))
+    content.addView(row(button("App settings", Style.TEXT) { openAppSettings() }))
 
     return ScrollView(this).apply {
       setBackgroundColor(c.background)
