@@ -273,7 +273,7 @@ class MainActivity : Activity() {
             row(
                 button("Allow", Style.FILLED) { allowBackground() },
                 space(8),
-                button("App settings", Style.TEXT) { openAppSettings() })),
+                button("App settings", Style.TEXT) { openAppSettings() }),
             fill = c.warnSoft)
     content.addView(batteryCard, margins(bottom = 12))
 
