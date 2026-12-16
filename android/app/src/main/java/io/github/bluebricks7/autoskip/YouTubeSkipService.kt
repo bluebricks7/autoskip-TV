@@ -7,6 +7,8 @@ import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import io.github.bluebricks7.autoskip.lounge.ButtonSkipper
+import io.github.bluebricks7.autoskip.lounge.SkipLabels
+import java.util.Locale
 
 /**
  * Presses Skip in the YouTube app on this phone. It only receives events from YouTube
@@ -28,7 +30,7 @@ class YouTubeSkipService : AccessibilityService() {
     val button = findSkip(root) ?: return
     if (!skipper.skipShown()) return
     val pressed = button.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-    if (pressed && skipper.attemptsForThisAd == 1) store.phoneSkipped++
+    if (pressed && skipper.attemptsForThisAd == 1) store.recordPhoneSkip()
     store.addActivity(if (pressed) "Pressed Skip in the YouTube app" else "Couldn't press Skip in the YouTube app")
     Status.changed()
   }
@@ -42,9 +44,13 @@ class YouTubeSkipService : AccessibilityService() {
 
   /** The clickable Skip button, if one is on screen. */
   private fun findSkip(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+    // By id first: that works whatever language YouTube is in. Then by the label, in the phone's
+    // language and English.
+    val byId = ButtonSkipper.VIEW_IDS.flatMap { root.findAccessibilityNodeInfosByViewId("$YOUTUBE:id/$it") }
     val candidates =
-        root.findAccessibilityNodeInfosByViewId("$YOUTUBE:id/skip_ad_button") +
-            root.findAccessibilityNodeInfosByText("Skip")
+        byId.ifEmpty {
+          SkipLabels.searchWords(Locale.getDefault().language).flatMap { root.findAccessibilityNodeInfosByText(it) }
+        }
     for (node in candidates) {
       if (!node.isVisibleToUser) continue
       if (!ButtonSkipper.isSkipButton(node.viewIdResourceName, node.text, node.contentDescription)) continue

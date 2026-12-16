@@ -43,6 +43,22 @@ describe('finding the Skip button', () => {
     assert.equal(findSkipButton(doc), null)
   })
 
+  it('recognises the Skip label in other languages, and only that', () => {
+    const { isSkipLabel } = require('../skip.js')
+    for (const text of ['Skip ads ▸|', 'Omitir anuncios', 'Pular anúncio', 'Werbung überspringen', 'Ignorer l’annonce', 'スキップ', 'स्किप करें']) {
+      assert.ok(isSkipLabel(text), text)
+    }
+    for (const text of ['Skip intro', 'Skip this video in 5', 'Visit advertiser', '']) {
+      assert.ok(!isSkipLabel(text), text)
+    }
+  })
+
+  it('finds a renamed button by its class name in any language', () => {
+    page('<div class="video-ads"><button class="ytp-skip-ad-button-v9">Werbung überspringen</button><button class="ytp-ad-preview-skip">5</button></div>')
+    adOn()
+    assert.equal(findSkipButton(doc).textContent, 'Werbung überspringen')
+  })
+
   it('falls back to the label if YouTube renames the classes', () => {
     page('<div class="video-ads"><div role="button" class="new-name"> Skip  ads </div></div>')
     adOn()

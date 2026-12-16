@@ -15,9 +15,46 @@ const Autoskip = (() => {
     '.ytp-ad-skip-button-modern',
     '.ytp-ad-skip-button-slot button',
   ]
-  // If YouTube renames the classes again: a button in the ad area labelled just "Skip" or "Skip ad(s)".
+  // If YouTube renames the classes again: a button in the ad area with "skip" in its class name
+  // (works in any language), or labelled just what a Skip button says.
   const AD_AREA = '.video-ads, .ytp-ad-module, .ytp-ad-player-overlay-layout'
-  const SKIP_LABEL = /^skip( ads?)?$/i
+  // What the Skip button says, by language. The Android app has the same list (SkipLabels.kt).
+  const SKIP_LABELS = new Set([
+    'skip', 'skip ad', 'skip ads',
+    'omitir', 'omitir anuncio', 'omitir anuncios', 'saltar', 'saltar anuncio', 'saltar anuncios',
+    'pular', 'pular anúncio', 'pular anúncios', 'ignorar', 'ignorar anúncio', 'ignorar anúncios',
+    'ignorer', "ignorer l'annonce", 'ignorer les annonces', 'passer', "passer l'annonce", 'passer les annonces',
+    'überspringen', 'werbung überspringen', 'anzeige überspringen', 'anzeigen überspringen',
+    'salta', 'salta annuncio', 'salta annunci', 'ignora annuncio', 'ignora annunci',
+    'overslaan', 'advertentie overslaan', 'advertenties overslaan',
+    'atla', 'reklamı atla', 'reklamları atla',
+    'lewati', 'lewati iklan',
+    'pomiń', 'pomiń reklamę', 'pomiń reklamy',
+    'пропустить', 'пропустить рекламу', 'пропустити', 'пропустити рекламу',
+    'تخطي', 'تخطي الإعلان', 'تخطي الإعلانات',
+    'स्किप करें', 'विज्ञापन स्किप करें', 'छोड़ें', 'विज्ञापन छोड़ें',
+    'اسکپ کریں', 'اشتہار اسکپ کریں', 'نظر انداز کریں',
+    'এড়িয়ে যান', 'বিজ্ঞাপন এড়িয়ে যান',
+    'スキップ', '広告をスキップ',
+    '건너뛰기', '광고 건너뛰기',
+    '跳过', '跳过广告', '略過', '略過廣告',
+    'bỏ qua', 'bỏ qua quảng cáo',
+    'ข้าม', 'ข้ามโฆษณา',
+  ])
+
+  /** Lower case, without arrows and other symbols around the words, single spaces. */
+  function normalize(text) {
+    return text
+      .replace(/’/g, "'")
+      .replace(/[^\p{L}\p{M}' ]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toLowerCase()
+  }
+
+  function isSkipLabel(text) {
+    return SKIP_LABELS.has(normalize(text || ''))
+  }
 
   function isShown(el) {
     if (!el || el.disabled) return false
@@ -50,7 +87,8 @@ const Autoskip = (() => {
     }
     for (const area of p.querySelectorAll(AD_AREA)) {
       for (const el of area.querySelectorAll('button, [role="button"]')) {
-        if (SKIP_LABEL.test(label(el)) && isShown(el)) return el
+        const byClass = /skip/i.test(el.className || '') && !/preview|countdown/i.test(el.className)
+        if ((byClass || isSkipLabel(label(el))) && isShown(el)) return el
       }
     }
     return null
@@ -117,7 +155,7 @@ const Autoskip = (() => {
     }
   }
 
-  return { findSkipButton, adShowing, clickPoint, Skipper, SKIP_LABEL }
+  return { findSkipButton, adShowing, clickPoint, Skipper, isSkipLabel }
 })()
 
 if (typeof module !== 'undefined' && module.exports) {

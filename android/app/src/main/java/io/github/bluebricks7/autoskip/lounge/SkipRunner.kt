@@ -11,8 +11,11 @@ interface RunnerEvents {
 
   fun adStarted(skippable: Boolean)
 
-  /** Skip was pressed. [firstForThisAd] is false for a retry. */
-  fun skipSent(accepted: Boolean, firstForThisAd: Boolean)
+  /**
+   * Skip was pressed. [firstForThisAd] is false for a retry. [secondsSaved] is how much of the ad
+   * was left, if the TV said how long it was.
+   */
+  fun skipSent(accepted: Boolean, firstForThisAd: Boolean, secondsSaved: Double?)
 
   /** The link tokens changed and should be saved. */
   fun authChanged(auth: LoungeAuth)
@@ -21,18 +24,24 @@ interface RunnerEvents {
   fun unlinked()
 }
 
-/** Stays linked to the TV and presses Skip until [stop]. Reconnects on its own. */
+/**
+ * Stays linked to the TV and presses Skip until [stop]. Reconnects on its own.
+ * While [allowed] says no (paused, or quiet hours), ads play as usual.
+ */
 class SkipRunner(
     private val client: LoungeClient,
     private val events: RunnerEvents,
     private val decider: AdSkipDecider = AdSkipDecider(),
     private val maxBackoffMillis: Long = 60_000,
     private val shortSessionMillis: Long = 5_000,
+    private val allowed: () -> Boolean = { true },
 ) : AdListener {
   private val lock = Object()
   @Volatile private var stopped = false
   private var kicked = false
   private var lastAdKey: String? = null
+  private var adLength: Double? = null
+  private var adPosition: Double? = null
 
   fun stop() {
     stopped = true
@@ -93,14 +102,21 @@ class SkipRunner(
     }
   }
 
-  override fun adPlaying(adKey: String?, skippable: Boolean, skipEnabled: Boolean) {
+  override fun adPlaying(adKey: String?, skippable: Boolean, skipEnabled: Boolean, length: Double?, position: Double?) {
     decider.adStarted(adKey)
+    if (adKey == null || adKey != lastAdKey) {
+      adLength = null
+      adPosition = null
+    }
+    length?.let { adLength = it }
+    position?.let { adPosition = it }
     if (adKey == null || adKey != lastAdKey) events.adStarted(skippable) // the TV repeats this event
     lastAdKey = adKey
     skipIfReady(skipEnabled)
   }
 
-  override fun adState(skipped: Boolean, skipEnabled: Boolean) {
+  override fun adState(skipped: Boolean, skipEnabled: Boolean, position: Double?) {
+    position?.let { adPosition = it }
     if (skipped) adOver() else skipIfReady(skipEnabled)
   }
 
@@ -109,10 +125,12 @@ class SkipRunner(
   private fun adOver() {
     decider.adEnded()
     lastAdKey = null
+    adLength = null
+    adPosition = null
   }
 
   private fun skipIfReady(skipEnabled: Boolean) {
-    if (!decider.shouldSkip(skipEnabled)) return
+    if (!allowed() || !decider.shouldSkip(skipEnabled)) return
     val first = decider.attemptsForThisAd == 1
     val accepted =
         try {
@@ -120,6 +138,7 @@ class SkipRunner(
         } catch (_: IOException) {
           false // keep listening: the TV's next event triggers a retry
         }
-    events.skipSent(accepted, first)
+    val left = adLength?.let { length -> (length - (adPosition ?: 0.0)).takeIf { it > 0 } }
+    events.skipSent(accepted, first, left)
   }
 }

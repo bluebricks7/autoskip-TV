@@ -22,11 +22,11 @@ data class LoungeAuth(
 )
 
 interface AdListener {
-  /** A new ad began. */
-  fun adPlaying(adKey: String?, skippable: Boolean, skipEnabled: Boolean)
+  /** A new ad began. [length] and [position] are in seconds, if the TV said. */
+  fun adPlaying(adKey: String?, skippable: Boolean, skipEnabled: Boolean, length: Double?, position: Double?)
 
   /** The current ad changed, for example because Skip became available. */
-  fun adState(skipped: Boolean, skipEnabled: Boolean)
+  fun adState(skipped: Boolean, skipEnabled: Boolean, position: Double?)
 
   /** The video itself is playing. */
   fun contentPlaying()
@@ -211,11 +211,14 @@ class LoungeClient(
         "adPlaying" ->
             if (data != null) {
               val key = data.optString("adVideoId").ifEmpty { data.optString("adTitle") }.ifEmpty { null }
-              listener.adPlaying(key, data.isTrue("isSkippable"), data.isTrue("isSkipEnabled"))
+              listener.adPlaying(
+                  key, data.isTrue("isSkippable"), data.isTrue("isSkipEnabled"), data.seconds("duration"),
+                  data.seconds("currentTime"))
             }
         "onAdStateChange" ->
             if (data != null) {
-              listener.adState(data.optString("adState") == AD_SKIPPED, data.isTrue("isSkipEnabled"))
+              listener.adState(
+                  data.optString("adState") == AD_SKIPPED, data.isTrue("isSkipEnabled"), data.seconds("currentTime"))
             }
         "nowPlaying" -> if (data?.optString("state") == PLAYING) listener.contentPlaying()
         "loungeStatus" -> readScreenName(data)
@@ -287,6 +290,8 @@ class LoungeClient(
       }
 
   private fun JSONObject.isTrue(name: String) = optString(name) == "true"
+
+  private fun JSONObject.seconds(name: String) = optString(name).toDoubleOrNull()?.takeIf { it >= 0 }
 
   companion object {
     const val STREAM_READ_TIMEOUT_SECONDS = 90L

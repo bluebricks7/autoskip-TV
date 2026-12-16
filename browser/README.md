@@ -9,7 +9,7 @@ YouTube ignores clicks made by page code, so the extension sends a real mouse cl
 
 It only clicks when the middle of the Skip button is visible, so it never clicks something else that's on top.
 
-Like the TV and phone versions, it only clicks Skip once YouTube offers it, at most 3 times per ad, 2 seconds apart. Unskippable ads still play. It recognises the English button label if YouTube renames the button's classes.
+Like the TV and phone versions, it only clicks Skip once YouTube offers it, at most 3 times per ad, 2 seconds apart. Unskippable ads still play. If YouTube renames the button's classes, it still finds a button with "skip" in its class name, or one labelled Skip in about 20 languages.
 
 ## Install (Chrome or Edge)
 

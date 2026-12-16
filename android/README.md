@@ -6,8 +6,8 @@ Android 10 or newer.
 
 ## Install
 
-1. Open the latest successful run of the **Android** workflow on GitHub (**Actions > Android**), and download **autoskip-TV-apk** at the bottom of the page (GitHub sign-in needed).
-2. Open the downloaded zip and tap **autoskip-TV.apk**. Android asks you to allow installs from your browser or file manager the first time.
+1. On the phone, open https://github.com/bluebricks7/autoskip-TV/releases/latest/download/autoskip-TV.apk (no sign-in needed). It always gives the newest version.
+2. Open the downloaded **autoskip-TV.apk**. Android asks you to allow installs from your browser or file manager the first time.
    - Samsung: if the install is blocked, turn off **Settings > Security and privacy > Auto Blocker** for the install, then turn it back on.
 
 ## Set up (once)
@@ -16,6 +16,25 @@ Android 10 or newer.
 2. In the app, type the code and tap **Link TV**. Allow notifications when asked.
 3. Tap **Allow in background**.
 4. Samsung and some other phones still close background apps: open the app's settings with **Open app settings**, tap **Battery**, choose **Unrestricted**.
+
+## Updates
+
+The app checks for a newer version twice a day and shows **Update available** with a **Download** button, plus a notification. Open the downloaded file and tap **Update**: it installs over the old version, and linked TVs stay linked. **Check for updates** at the bottom of the app checks right away.
+
+A new version is published as a GitHub release (tag `android-v<version>`) when a change with a new `versionName` reaches `main`. Each branch build is also on the Actions page, as before.
+
+## Pause and quiet hours
+
+- **Pause** on a TV lets its ads play for 1 hour, 3 hours, until 07:00 tomorrow, or until you tap **Resume**.
+- **Quiet hours** let ads play on every TV between two times each day, for example 22:00 to 07:00.
+
+Neither affects the YouTube app on the phone.
+
+## Stats and warnings
+
+The top of the app shows ads skipped today and in all. Each TV shows its own counts, and the app adds up how much ad time was left when it pressed Skip on the TVs (the TV reports each ad's length).
+
+If a TV has gone a day without a working link while skipping is on, the app sends a notification once. That usually means the TV was off or unplugged; if it was on, link it again.
 
 ## More than one TV
 
@@ -32,7 +51,7 @@ The app can also press Skip in the YouTube app on the phone. Android only allows
 1. In the app, tap **Turn on in Accessibility settings**, then **Installed apps > autoskip-TV**, and switch it on.
 2. If Android says the setting is restricted (apps installed outside the Play Store get this): open the app's settings, tap **⋮** at the top right, choose **Allow restricted settings**, and try step 1 again.
 
-It only receives events from the YouTube app and only presses its Skip button, at most 3 times per ad, 2 seconds apart. It recognises the button by its id, or by the English label "Skip", "Skip ad" or "Skip ads".
+It only receives events from the YouTube app and only presses its Skip button, at most 3 times per ad, 2 seconds apart. It recognises the button by its id, which works in any language, or by its label in about 20 languages (the phone's language and English are searched).
 
 ## How it works
 

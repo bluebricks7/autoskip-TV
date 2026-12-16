@@ -4,6 +4,7 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -18,6 +19,8 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
+import android.text.format.DateFormat
+import android.text.format.DateUtils
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -30,11 +33,15 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
 import io.github.bluebricks7.autoskip.lounge.LoungeAuth
 import io.github.bluebricks7.autoskip.lounge.LoungeClient
 import io.github.bluebricks7.autoskip.lounge.PairingRefused
+import io.github.bluebricks7.autoskip.lounge.Schedule
+import io.github.bluebricks7.autoskip.lounge.SkipStats
 import io.github.bluebricks7.autoskip.lounge.TvList
 import java.io.IOException
+import java.util.Calendar
 import kotlin.concurrent.thread
 
 /** The only screen: link TVs, switch skipping on or off, set up the YouTube app, and see what happened. */
@@ -43,8 +50,15 @@ class MainActivity : Activity() {
   private lateinit var store: Store
   private lateinit var c: Palette
 
-  private lateinit var tvCount: TextView
-  private lateinit var phoneCount: TextView
+  private lateinit var todayCount: TextView
+  private lateinit var allCount: TextView
+  private lateinit var statsNote: TextView
+  private lateinit var updateCard: LinearLayout
+  private lateinit var updateText: TextView
+  private lateinit var quietCard: LinearLayout
+  private lateinit var quietSwitch: Switch
+  private lateinit var quietFrom: Button
+  private lateinit var quietTo: Button
   private lateinit var tvDot: View
   private lateinit var tvStatus: TextView
   private lateinit var linkSection: LinearLayout
@@ -78,6 +92,7 @@ class MainActivity : Activity() {
     Status.onChange = { refresh() }
     // Android may have closed the service; opening the app always brings it back.
     if (store.enabled && store.tvs.isNotEmpty()) SkipService.start(this)
+    UpdateCheck.check(this) { runOnUiThread { if (!isDestroyed) refresh() } }
     refresh()
   }
 
@@ -92,8 +107,29 @@ class MainActivity : Activity() {
     val tvs = store.tvs
     val linked = tvs.isNotEmpty()
     if (!linked) addingTv = false
-    tvCount.text = store.skipped.toString()
-    phoneCount.text = store.phoneSkipped.toString()
+    val counts = store.counts
+    val today = store.today()
+    todayCount.text = counts.values.sumOf { it.on(today) }.toString()
+    allCount.text = (store.skipped + store.phoneSkipped).toString()
+    val seconds = counts.filterKeys { it != SkipStats.PHONE }.values.sumOf { it.seconds }
+    statsNote.text =
+        "On TVs ${store.skipped} · on this phone ${store.phoneSkipped}" +
+            if (seconds > 0) "\nAd time not watched on TVs: about ${SkipStats.duration(seconds)}" else ""
+
+    val update = UpdateCheck.pending(this)
+    updateCard.visibility = visibleIf(update != null)
+    update?.let {
+      updateText.text = "Version ${it.version} is ready (you have ${UpdateCheck.currentVersion(this)}). Your TVs stay linked."
+    }
+
+    quietCard.visibility = visibleIf(linked)
+    if (quietSwitch.isChecked != store.quietOn) quietSwitch.isChecked = store.quietOn
+    quietFrom.text = "From ${Schedule.clock(store.quietStart)}"
+    quietTo.text = "To ${Schedule.clock(store.quietEnd)}"
+    for (b in listOf(quietFrom, quietTo)) {
+      b.isEnabled = store.quietOn
+      b.alpha = if (store.quietOn) 1f else 0.5f
+    }
 
     linkSection.visibility = visibleIf(!linked || addingTv)
     cancelAddButton.visibility = visibleIf(linked && addingTv)
@@ -117,7 +153,8 @@ class MainActivity : Activity() {
     tvs.forEach { tvList.addView(tvRow(it), margins(bottom = 4)) }
 
     val phoneOn = YouTubeSkipService.isOn(this)
-    phoneStatus.text = if (phoneOn) "On" else "Off"
+    val phoneToday = counts[SkipStats.PHONE]?.on(today) ?: 0
+    phoneStatus.text = if (phoneOn) (if (phoneToday > 0) "On · $phoneToday today" else "On") else "Off"
     dot(phoneDot, if (phoneOn) c.good else c.muted)
     phoneButton.text = if (phoneOn) "Accessibility settings" else "Turn on"
     styleButton(phoneButton, if (phoneOn) Style.TONAL else Style.FILLED)
@@ -224,33 +261,124 @@ class MainActivity : Activity() {
         .show()
   }
 
-  /** One linked TV: its name and status, with Rename and Unlink. */
+  /** One linked TV: its name, status and counts, with Pause, Rename and Unlink. */
   private fun tvRow(tv: LoungeAuth): View {
-    val state = Status.of(tv.screenId)
+    val id = tv.screenId
+    val state = Status.of(id)
+    val pausedUntil = store.pausedUntil(id)
     val (status, color) =
         when {
           !store.enabled -> "Off" to c.muted
+          pausedUntil != null -> "Paused " + untilText(pausedUntil) to c.muted
+          state?.kind == Status.Kind.LINKED && store.inQuietHours() ->
+              "Quiet hours until ${Schedule.clock(store.quietEnd)}" to c.muted
           state == null -> "Connecting" to c.warn
           state.kind == Status.Kind.LINKED -> state.text to c.good
-          else -> state.text to c.warn
+          else -> state.text + lastLinkedText(id) to c.warn
         }
+    val count = store.counts[SkipStats.tvKey(id)]
+    val countText = count?.let { "${it.on(store.today())} skipped today · ${it.all} since 0.5.0" }
     val dotView = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)) }
     dot(dotView, color)
     val names =
         column(text(tv.screenName ?: "TV", 16f, c.onSurface, bold = true), text(status, 13f, c.muted)).apply {
+          countText?.let { addView(text(it, 13f, c.muted)) }
           layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-    return row(
-            dotView,
-            space(12),
-            names,
-            smallButton("Rename", c.primary) { askName(tv) },
-            smallButton("Unlink", c.error) { confirmUnlink(tv) })
-        .apply {
-          gravity = Gravity.CENTER_VERTICAL
-          background = rounded(c.background, 14)
-          setPadding(dp(14), dp(8), dp(4), dp(8))
+    val top = row(dotView, space(12), names).apply { gravity = Gravity.CENTER_VERTICAL }
+    val buttons =
+        row(
+                if (pausedUntil != null) smallButton("Resume", c.primary) { resume(tv) }
+                else smallButton("Pause", c.primary) { askPause(tv) },
+                smallButton("Rename", c.primary) { askName(tv) },
+                smallButton("Unlink", c.error) { confirmUnlink(tv) })
+            .apply { gravity = Gravity.END }
+    return column(top, buttons).apply {
+      background = rounded(c.background, 14)
+      setPadding(dp(14), dp(10), dp(4), dp(2))
+    }
+  }
+
+  /** "until 18:30", "until Tue 07:00", "until you resume". */
+  private fun untilText(until: Long): String {
+    if (until == Schedule.UNTIL_RESUMED) return "until you resume"
+    val flags = DateUtils.FORMAT_SHOW_TIME or if (DateUtils.isToday(until)) 0 else DateUtils.FORMAT_SHOW_WEEKDAY
+    return "until " + DateUtils.formatDateTime(this, until, flags)
+  }
+
+  /** ", last linked 2 hours ago", if it's been a while. */
+  private fun lastLinkedText(screenId: String): String {
+    val last = store.lastLinked(screenId)
+    val now = System.currentTimeMillis()
+    if (now - last < DateUtils.HOUR_IN_MILLIS) return ""
+    return ", last linked " + DateUtils.getRelativeTimeSpanString(last, now, DateUtils.MINUTE_IN_MILLIS)
+  }
+
+  private fun askPause(tv: LoungeAuth) {
+    val name = tv.screenName ?: "this TV"
+    val morning =
+        Calendar.getInstance().apply {
+          add(Calendar.DAY_OF_YEAR, 1)
+          set(Calendar.HOUR_OF_DAY, 7)
+          set(Calendar.MINUTE, 0)
+          set(Calendar.SECOND, 0)
+        }.timeInMillis
+    val now = System.currentTimeMillis()
+    val choices =
+        listOf(
+            "For 1 hour" to now + DateUtils.HOUR_IN_MILLIS,
+            "For 3 hours" to now + 3 * DateUtils.HOUR_IN_MILLIS,
+            "Until tomorrow 07:00" to morning,
+            "Until I resume" to Schedule.UNTIL_RESUMED)
+    AlertDialog.Builder(this)
+        .setTitle("Let ads play on $name")
+        .setItems(choices.map { it.first }.toTypedArray()) { _, which ->
+          store.pause(tv.screenId, choices[which].second)
+          store.addActivity("$name: paused ${untilText(choices[which].second)}")
+          refresh()
         }
+        .setNegativeButton("Cancel", null)
+        .show()
+  }
+
+  private fun resume(tv: LoungeAuth) {
+    store.pause(tv.screenId, null)
+    store.addActivity("${tv.screenName ?: "TV"}: skipping again")
+    refresh()
+  }
+
+  private fun pickQuietTime(start: Boolean) {
+    val minute = if (start) store.quietStart else store.quietEnd
+    TimePickerDialog(
+            this,
+            { _, h, m ->
+              if (start) store.quietStart = h * 60 + m else store.quietEnd = h * 60 + m
+              refresh()
+            },
+            minute / 60,
+            minute % 60,
+            DateFormat.is24HourFormat(this))
+        .show()
+  }
+
+  private fun checkForUpdates() {
+    Toast.makeText(this, "Checking…", Toast.LENGTH_SHORT).show()
+    UpdateCheck.check(
+        this,
+        force = true,
+        failed = { runOnUiThread { toast("Couldn't reach GitHub. Try again later.") } },
+    ) { found ->
+      runOnUiThread {
+        if (found == null) toast("You have the newest version (${UpdateCheck.currentVersion(this)}).")
+        if (!isDestroyed) refresh()
+      }
+    }
+  }
+
+  private fun toast(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+
+  private fun download() {
+    UpdateCheck.pending(this)?.let { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it.apkUrl))) }
   }
 
   private fun smallButton(label: String, color: Int, onClick: () -> Unit) =
@@ -286,15 +414,33 @@ class MainActivity : Activity() {
         text("autoskip-TV", 30f, c.onSurface, bold = true).apply { letterSpacing = -0.01f })
     content.addView(text("Presses Skip on YouTube ads for you", 15f, c.muted), margins(bottom = 20))
 
+    // A newer version
+    updateText = text("", 14f, c.onPrimarySoft)
+    updateCard =
+        card(
+            text("Update available", 17f, c.onPrimarySoft, bold = true),
+            updateText.withMargins(top = 4, bottom = 12),
+            button("Download", Style.FILLED) { download() },
+            text(
+                "Then open the downloaded file and tap Update. If Android asks, allow installs " +
+                    "from your browser.",
+                13f,
+                c.onPrimarySoft)
+                .withMargins(top = 8),
+            fill = c.primarySoft)
+    content.addView(updateCard, margins(bottom = 12))
+
     // Totals
-    tvCount = text("0", 32f, c.onSurface, bold = true)
-    phoneCount = text("0", 32f, c.onSurface, bold = true)
+    todayCount = text("0", 32f, c.onSurface, bold = true)
+    allCount = text("0", 32f, c.onSurface, bold = true)
+    statsNote = text("", 13f, c.muted)
     content.addView(
         row(
-            stat(tvCount, "skipped on TVs"),
+            stat(todayCount, "skipped today"),
             space(12),
-            stat(phoneCount, "skipped on this phone")),
-        margins(bottom = 16))
+            stat(allCount, "skipped in all")),
+        margins(bottom = 6))
+    content.addView(statsNote.withMargins(bottom = 16).apply { setPadding(dp(4), 0, dp(4), 0) })
 
     // TV
     tvDot = View(this)
@@ -362,6 +508,36 @@ class MainActivity : Activity() {
     content.addView(
         card(cardHeader("TVs", tvDot, tvStatus), linkedSection, linkSection), margins(bottom = 12))
 
+    // Quiet hours
+    quietSwitch =
+        Switch(this).apply {
+          text = "Let ads play at set times"
+          textSize = 17f
+          setTextColor(c.onSurface)
+          thumbTintList = switchTint(c.primary, c.thumbOff)
+          trackTintList = switchTint(c.primarySoft, c.outline)
+          setPadding(0, dp(4), 0, dp(4))
+          setOnClickListener {
+            store.quietOn = isChecked
+            store.addActivity(if (isChecked) "Quiet hours on" else "Quiet hours off")
+            refresh()
+          }
+        }
+    quietFrom = button("", Style.TONAL) { pickQuietTime(start = true) }
+    quietTo = button("", Style.TONAL) { pickQuietTime(start = false) }
+    quietCard =
+        card(
+            text("Quiet hours", 19f, c.onSurface, bold = true).withMargins(bottom = 8),
+            quietSwitch,
+            text(
+                "No skipping on any TV during these hours, every day. To stop on one TV for a " +
+                    "while, use Pause on it instead. The YouTube app on this phone isn't affected.",
+                14f,
+                c.muted)
+                .withMargins(top = 4, bottom = 12),
+            row(quietFrom, space(8), quietTo))
+    content.addView(quietCard, margins(bottom = 12))
+
     // Keep running in the background
     batteryCard =
         card(
@@ -418,7 +594,10 @@ class MainActivity : Activity() {
         margins(bottom = 20))
 
     // Footer
-    content.addView(row(button("App settings", Style.TEXT) { openAppSettings() }))
+    content.addView(
+        row(
+            button("App settings", Style.TEXT) { openAppSettings() },
+            button("Check for updates", Style.TEXT) { checkForUpdates() }))
 
     return ScrollView(this).apply {
       setBackgroundColor(c.background)

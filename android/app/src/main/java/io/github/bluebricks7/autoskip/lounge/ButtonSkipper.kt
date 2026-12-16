@@ -25,12 +25,16 @@ class ButtonSkipper(
   }
 
   companion object {
-    private val LABEL = Regex("""skip( ads?)?""", RegexOption.IGNORE_CASE)
+    /** Ids YouTube's app has used for the Skip button, or the label inside it. */
+    val VIEW_IDS = listOf("skip_ad_button", "modern_skip_ad_text", "skip_ad_text", "skip_ad_button_text")
 
-    /** Whether a button's id, text or description says it is YouTube's Skip button. */
+    /**
+     * Whether a button's id, text or description says it is YouTube's Skip button. The id works
+     * in every language; the label is checked against [SkipLabels].
+     */
     fun isSkipButton(viewId: String?, text: CharSequence?, description: CharSequence?): Boolean {
       if (viewId != null && viewId.substringAfter(":id/").contains("skip_ad")) return true
-      return listOf(text, description).any { it != null && LABEL.matches(it.toString().trim()) }
+      return SkipLabels.isSkipLabel(text) || SkipLabels.isSkipLabel(description)
     }
   }
 }

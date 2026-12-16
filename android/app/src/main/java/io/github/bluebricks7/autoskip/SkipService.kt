@@ -15,10 +15,13 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
+import android.text.format.DateUtils
 import android.util.Log
+import android.net.Uri
 import io.github.bluebricks7.autoskip.lounge.LoungeAuth
 import io.github.bluebricks7.autoskip.lounge.LoungeClient
 import io.github.bluebricks7.autoskip.lounge.RunnerEvents
+import io.github.bluebricks7.autoskip.lounge.Schedule
 import io.github.bluebricks7.autoskip.lounge.SkipRunner
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
@@ -35,6 +38,8 @@ class SkipService : Service() {
 
   /** Screen id to its link. Only changed on the main thread. */
   private val runners = ConcurrentHashMap<String, SkipRunner>()
+  /** When this service started watching each TV, so a long switch-off doesn't count as out of touch. */
+  private val watchingSince = ConcurrentHashMap<String, Long>()
   @Volatile private var network: Network? = null
   private var watchingNetwork = false
 
@@ -66,6 +71,10 @@ class SkipService : Service() {
           description = "Shown while autoskip-TV is linked to your TVs"
           setShowBadge(false)
         })
+    notifications.createNotificationChannel(
+        NotificationChannel(ALERTS, "Problems and updates", NotificationManager.IMPORTANCE_DEFAULT).apply {
+          description = "A TV that needs linking again or hasn't connected for a day, and new versions of the app"
+        })
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -81,6 +90,8 @@ class SkipService : Service() {
       return START_NOT_STICKY
     }
     sync(tvs)
+    warnAboutQuietTvs(tvs)
+    UpdateCheck.check(this) { found -> found?.let { notifyUpdate(it) } }
     scheduleCheck()
     return START_STICKY
   }
@@ -111,8 +122,10 @@ class SkipService : Service() {
 
   private fun startRunner(tv: LoungeAuth) {
     val client = LoungeClient(DEVICE_NAME).apply { auth = tv }
-    val created = SkipRunner(client, Events(tv.screenId))
-    runners[tv.screenId] = created
+    val id = tv.screenId
+    val created = SkipRunner(client, Events(id), allowed = { store.skipAllowed(id) })
+    runners[id] = created
+    watchingSince.putIfAbsent(id, System.currentTimeMillis())
     Status.set(tv.screenId, Status.State(Status.Kind.CONNECTING, "Connecting"))
     thread(name = "autoskip ${runners.size}") {
       try {
@@ -127,6 +140,7 @@ class SkipService : Service() {
 
   private fun stopRunner(screenId: String) {
     runners.remove(screenId)?.stop()
+    watchingSince.remove(screenId)
     Status.remove(screenId)
   }
 
@@ -143,6 +157,7 @@ class SkipService : Service() {
       if (lastProblem != null || !everLinked) store.addActivity("${nameOf(screenId)}: linked")
       everLinked = true
       lastProblem = null
+      store.markLinked(screenId)
       Status.set(screenId, Status.State(Status.Kind.LINKED, "Linked"))
       showSummary()
     }
@@ -158,13 +173,21 @@ class SkipService : Service() {
     override fun adStarted(skippable: Boolean) {
       // Keep the processor awake until Skip appears, even with the phone locked.
       wakeLock.acquire(AD_WAKE_MILLIS)
-      store.addActivity("${nameOf(screenId)}: " + if (skippable) "ad started" else "ad started (can't be skipped)")
+      val note =
+          when {
+            store.pausedUntil(screenId) != null -> "ad started (paused, so it plays)"
+            store.inQuietHours() -> "ad started (quiet hours, so it plays)"
+            skippable -> "ad started"
+            else -> "ad started (can't be skipped)"
+          }
+      store.addActivity("${nameOf(screenId)}: $note")
       Status.changed()
     }
 
-    override fun skipSent(accepted: Boolean, firstForThisAd: Boolean) {
-      if (accepted && firstForThisAd) store.skipped++
-      store.addActivity("${nameOf(screenId)}: " + if (accepted) "pressed Skip" else "Skip wasn't accepted")
+    override fun skipSent(accepted: Boolean, firstForThisAd: Boolean, secondsSaved: Double?) {
+      if (accepted && firstForThisAd) store.recordTvSkip(screenId, secondsSaved)
+      val saved = if (accepted && firstForThisAd && secondsSaved != null) " (${secondsSaved.toInt()} s of ad left)" else ""
+      store.addActivity("${nameOf(screenId)}: " + (if (accepted) "pressed Skip" else "Skip wasn't accepted") + saved)
       Status.changed()
     }
 
@@ -178,7 +201,8 @@ class SkipService : Service() {
       store.removeTv(screenId)
       store.addActivity("$name was unlinked. Link it again to keep skipping its ads.")
       notifications.notify(
-          UNLINKED_ID, builder("$name was unlinked. Open the app to link it again.").setAutoCancel(true).build())
+          UNLINKED_ID,
+          builder("$name was unlinked. Open the app to link it again.", ALERTS).setAutoCancel(true).build())
       // Runner threads may not change the list of links; the main thread does that.
       android.os.Handler(mainLooper).post {
         stopRunner(screenId)
@@ -208,8 +232,40 @@ class SkipService : Service() {
 
   private fun notification(text: String): Notification = builder(text).setOngoing(true).build()
 
-  private fun builder(text: String): Notification.Builder =
-      Notification.Builder(this, CHANNEL)
+  /** Tells the user about a TV that hasn't had a working link for a day, once per stretch. */
+  private fun warnAboutQuietTvs(tvs: List<LoungeAuth>) {
+    val now = System.currentTimeMillis()
+    for (tv in tvs) {
+      val id = tv.screenId
+      val since = maxOf(store.lastLinked(id), watchingSince[id] ?: now)
+      if (!Schedule.shouldWarnOutOfTouch(since, store.warnedFor(id), now)) continue
+      store.markWarned(id, since)
+      val name = tv.screenName ?: "Your TV"
+      val time = DateUtils.formatDateTime(this, since, DateUtils.FORMAT_SHOW_TIME or DateUtils.FORMAT_SHOW_WEEKDAY)
+      val text = "$name hasn't connected since $time. If it's been on, open the app: it may need linking again."
+      store.addActivity("$name: hasn't connected since $time")
+      notifications.notify(
+          ALERT_BASE_ID + Math.floorMod(id.hashCode(), 1000),
+          builder(text, ALERTS).setStyle(Notification.BigTextStyle().bigText(text)).setAutoCancel(true).build())
+    }
+  }
+
+  private fun notifyUpdate(release: io.github.bluebricks7.autoskip.lounge.AppRelease) {
+    if (store.notifiedVersion == release.version) return
+    store.notifiedVersion = release.version
+    val download =
+        PendingIntent.getActivity(
+            this, 2, Intent(Intent.ACTION_VIEW, Uri.parse(release.apkUrl)), PendingIntent.FLAG_IMMUTABLE)
+    notifications.notify(
+        UPDATE_ID,
+        builder("Version ${release.version} is ready. Tap to download it.", ALERTS)
+            .setContentIntent(download)
+            .setAutoCancel(true)
+            .build())
+  }
+
+  private fun builder(text: String, channel: String = CHANNEL): Notification.Builder =
+      Notification.Builder(this, channel)
           .setSmallIcon(R.drawable.ic_stat_skip)
           .setContentTitle(getString(R.string.app_name))
           .setContentText(text)
@@ -233,6 +289,9 @@ class SkipService : Service() {
     private const val CHANNEL = "link"
     private const val NOTIFICATION_ID = 1
     private const val UNLINKED_ID = 2
+    private const val UPDATE_ID = 3
+    private const val ALERT_BASE_ID = 1000
+    private const val ALERTS = "alerts"
     private const val AD_WAKE_MILLIS = 60_000L
     private const val CHECK_MILLIS = 15 * 60_000L
 
