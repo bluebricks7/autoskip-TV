@@ -38,6 +38,17 @@ jobs:
         run: |
           grep -E '^e: |error:|Error:|FAILED|What went wrong' -A1 build.log | grep -v '^--' | head -10 | sed 's/^/::error::/'
 
+      # Signs a release build with a throwaway key, so problems show up here and not on release day.
+      - name: Check the signed release build
+        run: |
+          export RELEASE_KEYSTORE_FILE="$RUNNER_TEMP/throwaway.p12"
+          export RELEASE_KEYSTORE_PASSWORD=throwaway
+          keytool -genkeypair -keystore "$RELEASE_KEYSTORE_FILE" -storetype PKCS12 -alias autoskip-tv \
+            -storepass "$RELEASE_KEYSTORE_PASSWORD" -keyalg RSA -keysize 3072 -validity 2 -dname CN=throwaway
+          ./gradlew --no-daemon assembleRelease
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --verbose --print-certs \
+            app/build/outputs/apk/release/app-release.apk
+
       - name: Collect APK
         run: mkdir -p ../dist && cp app/build/outputs/apk/debug/app-debug.apk ../dist/autoskip-TV.apk
 

@@ -26,7 +26,19 @@ android {
       keyAlias = "androiddebugkey"
       keyPassword = "android"
     }
+    // The private release key. It is never in this repository: the Release workflow supplies it
+    // from GitHub secrets. Without it, release builds come out unsigned.
+    System.getenv("RELEASE_KEYSTORE_FILE")?.let { path ->
+      create("release") {
+        storeFile = file(path)
+        storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+        keyAlias = "autoskip-tv"
+        keyPassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+      }
+    }
   }
+
+  buildTypes { release { signingConfig = signingConfigs.findByName("release") } }
 
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
