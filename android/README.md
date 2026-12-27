@@ -6,9 +6,17 @@ Android 10 or newer.
 
 ## Install
 
-1. On the phone, open https://github.com/bluebricks7/autoskip-TV/releases/latest/download/autoskip-TV.apk (no sign-in needed). It always gives the newest version.
-2. Open the downloaded **autoskip-TV.apk**. Android asks you to allow installs from your browser or file manager the first time.
+1. On your phone, download [autoskip-TV.apk](https://github.com/bluebricks7/autoskip-TV/releases/latest/download/autoskip-TV.apk) (no GitHub sign-in needed).
+2. Open the downloaded file. Android asks you to allow installs from your browser or file manager the first time.
    - Samsung: if the install is blocked, turn off **Settings > Security and privacy > Auto Blocker** for the install, then turn it back on.
+
+If you installed a test build before (from the Actions page), uninstall it first and link your TVs again. Android won't install over an app signed with a different key.
+
+Releases are signed with a private key. To check a download, `apksigner verify --print-certs autoskip-TV.apk` should show this SHA-256 certificate digest:
+
+```
+e7069de72f1336b5188796e7ec53e74d7cfadca2cae7160d9815176b614d16e3
+```
 
 ## Set up (once)
 
@@ -21,7 +29,7 @@ Android 10 or newer.
 
 The app checks for a newer version twice a day and shows **Update available** with a **Download** button, plus a notification. Open the downloaded file and tap **Update**: it installs over the old version, and linked TVs stay linked. **Check for updates** at the bottom of the app checks right away.
 
-A new version is published as a GitHub release (tag `android-v<version>`) when a change with a new `versionName` reaches `main`. Each branch build is also on the Actions page, as before.
+The app only offers signed releases (see **Release** below): a release tagged `v<version>` with **autoskip-TV.apk** attached. Builds from the Actions page don't count, and the app never installs anything itself.
 
 ## Pause and quiet hours
 
@@ -67,3 +75,10 @@ cd android
 ```
 
 The unit tests need no phone, TV or network.
+
+## Release
+
+1. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
+2. On GitHub, publish a release with the tag `v` + that version, such as `v0.4.0`. The **Release** workflow builds and signs the APK and attaches it.
+
+The key comes from two repository secrets, `RELEASE_KEYSTORE_BASE64` and `RELEASE_KEYSTORE_PASSWORD`. Keep a backup: without that key, nobody can update an installed app without uninstalling it.

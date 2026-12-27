@@ -13,7 +13,7 @@ data class AppRelease(val version: String, val apkUrl: String)
 /** Looks for a newer version of the app among the repository's GitHub releases. */
 object Updates {
   const val RELEASES = "https://api.github.com/repos/bluebricks7/autoskip-TV/releases?per_page=30"
-  const val TAG_PREFIX = "android-v"
+  const val TAG_PREFIX = "v" // as the Release workflow requires: v + versionName
   const val APK_NAME = "autoskip-TV.apk"
 
   /** The newest app release in GitHub's answer, if it is newer than [current]. */
@@ -30,6 +30,7 @@ object Updates {
       if (r.optBoolean("draft") || r.optBoolean("prerelease")) continue
       val tag = r.optString("tag_name")
       if (!tag.startsWith(TAG_PREFIX)) continue // other parts of the project may have releases too
+      // The signed APK is attached a few minutes after the release is published: until then, skip it.
       val assets = r.optJSONArray("assets") ?: continue
       val apk =
           (0 until assets.length())

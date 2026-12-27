@@ -408,11 +408,11 @@ class UpdatesTest {
   @Test
   fun findsTheNewestAppReleaseOnly() {
     val json =
-        "[" + listOf(release("browser-v9.0.0"), release("android-v0.9.0"), release("android-v0.10.0"),
-            release("android-v1.0.0", prerelease = true), release("android-v0.11.0", apk = false)).joinToString(",") + "]"
+        "[" + listOf(release("browser-v9.0.0"), release("v0.9.0"), release("v0.10.0"),
+            release("v1.0.0", prerelease = true), release("v0.11.0", apk = false)).joinToString(",") + "]"
     val found = updates.newerThan("0.5.0", json)!!
     assertEquals("0.10.0", found.version)
-    assertTrue(found.apkUrl.endsWith("/android-v0.10.0/autoskip-TV.apk"))
+    assertTrue(found.apkUrl.endsWith("/v0.10.0/autoskip-TV.apk"))
     assertNull(updates.newerThan("0.10.0", json))
     assertNull(updates.newerThan("0.5.0", "<html>"))
   }

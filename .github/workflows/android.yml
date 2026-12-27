@@ -11,10 +11,6 @@ on:
 permissions:
   contents: read
 
-# Builds on main publish the app as a GitHub release, once per version (android-v<version>).
-# The app looks there for updates, and the newest APK is always at
-# https://github.com/bluebricks7/autoskip-TV/releases/latest/download/autoskip-TV.apk
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -42,6 +38,17 @@ jobs:
         run: |
           grep -E '^e: |error:|Error:|FAILED|What went wrong' -A1 build.log | grep -v '^--' | head -10 | sed 's/^/::error::/'
 
+      # Signs a release build with a throwaway key, so problems show up here and not on release day.
+      - name: Check the signed release build
+        run: |
+          export RELEASE_KEYSTORE_FILE="$RUNNER_TEMP/throwaway.p12"
+          export RELEASE_KEYSTORE_PASSWORD=throwaway
+          keytool -genkeypair -keystore "$RELEASE_KEYSTORE_FILE" -storetype PKCS12 -alias autoskip-tv \
+            -storepass "$RELEASE_KEYSTORE_PASSWORD" -keyalg RSA -keysize 3072 -validity 2 -dname CN=throwaway
+          ./gradlew --no-daemon assembleRelease
+          "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --verbose --print-certs \
+            app/build/outputs/apk/release/app-release.apk
+
       - name: Collect APK
         run: mkdir -p ../dist && cp app/build/outputs/apk/debug/app-debug.apk ../dist/autoskip-TV.apk
 
@@ -50,28 +57,3 @@ jobs:
           name: autoskip-TV-apk
           path: dist/autoskip-TV.apk
 
-  release:
-    needs: build
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: autoskip-TV-apk
-          path: dist
-      - name: Publish this version, if it's new
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(sed -n 's/^ *versionName = "\(.*\)"/\1/p' android/app/build.gradle.kts)
-          tag="android-v$version"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "$tag is already published; bump versionName to publish a new one."
-            exit 0
-          fi
-          gh release create "$tag" dist/autoskip-TV.apk --target "$GITHUB_SHA" --latest \
-            --title "Android app $version" \
-            --notes "Install: open autoskip-TV.apk below on the phone. It installs over the previous version, and linked TVs stay linked."
