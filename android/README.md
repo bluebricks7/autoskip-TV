@@ -15,7 +15,7 @@ If you installed a test build before (from the Actions page), uninstall it first
 Releases are signed with a private key. To check a download, `apksigner verify --print-certs autoskip-TV.apk` should show this SHA-256 certificate digest:
 
 ```
-e7069de72f1336b5188796e7ec53e74d7cfadca2cae7160d9815176b614d16e3
+ad2c6214f26bd3d2bed03a6ad41313c8e27b0c4355a7717f32ca28d903e8de5a
 ```
 
 ## Set up (once)
